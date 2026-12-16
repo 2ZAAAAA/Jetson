@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jetson Orin NX · 联网与 PX4 台架配置</title>
+<style>
+:root{--ink:#172d38;--accent:#07665e;--line:#cfdddc;--paper:#fcfdfb}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.8 system-ui,"Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+main,nav>div,header{max-width:940px;margin:auto;padding:0 24px}
+main{padding-bottom:70px}header{padding-top:32px;letter-spacing:.12em;font:600 13px/1.8 ui-monospace,monospace;color:var(--accent)}
+nav{position:sticky;top:0;background:#14313c;z-index:1}nav>div{display:flex;align-items:center;gap:24px;overflow:auto}
+nav a{flex-shrink:0;color:#e9f5f2;text-decoration:none;font-size:14px;line-height:49px}nav a:hover,nav a:focus{color:#8df6df}
+a{color:var(--accent);text-underline-offset:.2em}h1,h2,h3{line-height:1.35;scroll-margin-top:66px}h1{font-size:clamp(25px,5vw,38px);margin:8px 0 18px;letter-spacing:-.03em}
+h2{border-top:1px solid var(--line);margin:38px 0 20px;padding-top:23px;font-size:24px;color:var(--accent)}h3{font-size:19px;margin:28px 0 12px}
+h1+p{background:#e3f3ed;border-left:4px solid #148476;padding:14px 18px}li{margin:9px 0}ul,ol{padding-left:1.6em}
+.tab{overflow:auto}table{border-collapse:collapse;width:100%;font-size:15px;text-align:left}th,td{border-bottom:1px solid var(--line);padding:11px 12px;vertical-align:top}
+th{background:#e8eeef}td:first-child{min-width:120px;width:30%;font-weight:550}tr:nth-child(even){background:#f3f7f6}
+code{font: .94em/1.65 Consolas,"DejaVu Sans Mono",monospace;background:#e6efef;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+.snippet{background:#122c38;color:#ecf3f6;border-radius:10px;overflow:hidden;margin:16px 0}.top{display:flex;align-items:center;justify-content:space-between;margin:0 17px;color:#94dccc;font:12px/42px ui-monospace,monospace;border-bottom:1px solid #39515a}
+pre{padding:14px 17px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}pre code{font-size:14px;background:transparent;padding:0}
+button{border:1px solid #63838e;background:none;color:white;border-radius:6px;cursor:pointer;font-size:13px;line-height:26px;padding:0 11px}button:hover{background:#2b5964}
+@media(max-width:600px){main,header,nav>div{padding-left:14px;padding-right:14px}body{font-size:15px}th,td{padding:9px 6px;font-size:14px}h2{font-size:21px}pre code{font-size:13px}}
+@media print{nav,button{display:none}.snippet,.top{color:#142430;background:#fff}.snippet{border:1px solid #8ba5a8;break-inside:avoid}tr{break-inside:avoid}h2,h3{break-after:avoid}.tab{overflow:visible}}
+</style></head>
+<body id="start"><nav><div><a href="#start">设备</a><a href="#a1">找 WiFi</a><a href="#a2">排查</a><a href="#a3">连接</a><a href="#a4">自动重连</a><a href="#a5">SSH</a><a href="#a6">切到 5 GHz</a><a href="#b1">ROS 2</a><a href="#b2">构建</a><a href="#b3">串口</a><a href="#b4">自启</a></div></nav>
+<header>ORIN NX &nbsp; / &nbsp; UBUNTU 22.04 &nbsp; / &nbsp; 离线操作手册</header><main><h1 id="jetson-orin-nx">Jetson Orin NX 机载电脑配置指南</h1>
+<p><strong>已装好天线并通过 SSH 连上 Jetson，可直接看 A6 切换到 5 GHz。</strong> 首次联网从 A1 开始，网络可见就跳到 A3，找不到时查 A2。A4 验证联网，A5 说明 SSH 登录方法。本文包含本地网络标识，公开分享前请先移除。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>从设备照片读到的信息</th>
+<th>本指南采用的值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Jetson 系统</td>
+<td>Ubuntu 22.04.5 LTS · arm64 · 5.15.148-tegra · L4T R36.4.3</td>
+</tr>
+<tr>
+<td>当前用户和主机</td>
+<td><code>qfrobot</code> @ <code>qfrobot-desktop</code></td>
+</tr>
+<tr>
+<td>无线网卡</td>
+<td><code>wlP1p1s0</code>，装好天线后已连接，切换前频率为 2462 MHz</td>
+</tr>
+<tr>
+<td>实验室网络</td>
+<td><code>multiple_agents</code>，小写，中间一个下划线</td>
+</tr>
+<tr>
+<td>Windows 当前连接</td>
+<td>5 GHz · 信道 36 · 5180 MHz · WPA2 个人版 / CCMP</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="https://developer.nvidia.com/embedded/jetpack-sdk-62">NVIDIA JetPack 6.2</a> 对应这一版 L4T。截图没有显示完整 SDK 安装情况。保留厂商系统和现有桌面，跳过原教程的烧卡、系统初始化、网络迁移和 Rockchip 设备树步骤。</p>
+<h2 id="a1">A1 · 在 Jetson 上找实验室网络</h2>
+<p><strong>本次排查结果</strong>　此前 Jetson 能收到其他网络，但没有装外置天线。装好天线后，已能收到实验室网络的 2.4 GHz 和 5 GHz 信号。以后若再次搜不到，可按下面的步骤检查。</p>
+<p>下面三行在 <strong>Jetson 本机</strong> 执行，按 Ctrl + Alt + T 打开终端。第一行按名称请求扫描，第三行只显示名称或接入点地址匹配的结果。无需安装软件或输入 WiFi 密码。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli device wifi rescan ssid multiple_agents
+sleep 5
+nmcli -f SSID,BSSID,FREQ,SIGNAL device wifi list --rescan no | grep -Ei 'multiple_agents|42:48:af:9e:74:76'
+</code></pre></div>
+<p>第一行成功时通常没有输出。若提示扫描太频繁，等 30 秒再试。若提示权限不足，在第一行前加 <code>sudo</code>。若有错误，先看该错误，不能把它算成扫描无结果。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>最后一行的结果</th>
+<th>接下来做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>能看到 <code>multiple_agents</code></td>
+<td>核对网络名和安全类型后直接去 A3。同一名称可能有多个接入点。</td>
+</tr>
+<tr>
+<td>接入点地址吻合，名称为空或 <code>--</code></td>
+<td>收到了接入点，未读到名称。有可能隐藏了网络名称，请管理员确认后按 A2 的隐藏网络方式连接。</td>
+</tr>
+<tr>
+<td>完全没有输出且前两行无报错</td>
+<td>对照 Windows 当前的 AP BSSID，靠近接入点再试。仍无结果优先查 A2 的距离、天线和接入点广播设置。</td>
+</tr>
+</tbody>
+</table></div>
+<p>Windows 照片中 <code>42:48:af:9e:74:76</code> 是 <strong>AP BSSID</strong>，用于本次比对。Windows 的无线网卡物理地址是另一个字段。电脑移动或接入点切换后，Windows PowerShell 运行 <code>netsh wlan show interfaces</code> 重新查看 AP BSSID、SSID 和信道，必要时更新上面的过滤条件。不要把 BSSID 固定到连接配置。</p>
+<p>要看不经过滤的刷新结果，用下面一行。若界面分页，按空格继续，按 Q 退出。只要目标名称出现，即使频率不同也可以先去 A3。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli -f SSID,BSSID,FREQ,CHAN,SIGNAL,SECURITY device wifi list --rescan yes
+</code></pre></div>
+<p>这里只有一个普通 WiFi 接口，可让 NetworkManager 自动选择，避免把大写 P 输成小写。不要选择 <code>p2p-dev-...</code>。除明确标为 Windows 或 QGC 的步骤外，后续命令都在 Jetson 本机终端输入。</p>
+<h2 id="a2">A2 · 接入点仍不可见时的处理</h2>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>Jetson 刷新后的现象</th>
+<th>下一步</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>有其他 5180 MHz 网络</td>
+<td>本机能收到信道 36。靠近实验室接入点重试 A1，核对名称和接入点是否广播 SSID。请管理员确认后再走隐藏网络分支。</td>
+</tr>
+<tr>
+<td>有其他 5 GHz 网络，唯独没有 5180 MHz</td>
+<td>检查下方 5180 MHz 的信道标记，在电脑旁边及接入点附近各复测一次。</td>
+</tr>
+<tr>
+<td>只有 24xx MHz</td>
+<td>先做下方手机热点对照，然后查网卡型号、5 GHz 支持和天线。单次列表不足以判定网卡仅支持 2.4 GHz。</td>
+</tr>
+<tr>
+<td>连其他网络也看不到了</td>
+<td>运行 <code>nmcli radio wifi</code>。仅在显示 <code>disabled</code> 时执行 <code>nmcli radio wifi on</code>，再回 A1。若仍无结果，查看 <code>rfkill list</code> 的软、硬开关状态。</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section">当前优先检查接收条件</h3>
+<p>先把 Jetson 放在电脑旁，再在能安全靠近实验室接入点的位置复测。若只有靠近时才看见，优先确认天线安装、朝向和遮挡。若仍看不见，向管理员核实该网络是否广播名称、是否有兼容的 2.4 GHz 网络。不要根据 Windows 的 802.11ax 字样推断接入点只支持 WiFi 6。保留现有 Netplan 和驱动设置。</p>
+<h3 id="section-1">可选的信道和网卡检查</h3>
+<p>你已看见 5180 MHz，暂时可以跳过这两行。若复测时这一频段消失，再查。缺少 <code>iw</code> 时跳到热点对照，联网后再按需安装 <code>iw</code>。没有这条工具不代表无线驱动缺失。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">iw list | grep -F '5180 MHz'
+iw reg get
+</code></pre></div>
+<ul>
+<li>看到 <code>5180 MHz [36]</code> 且未标 <code>disabled</code>，表示设备列出了该信道。仍需验证能否收到目标网络。</li>
+<li>标为 <code>disabled</code> 表示该信道当前不可用。若标为 <code>no IR</code>，主动发射受限，仍有可能被动收到广播。不要强制改国家码、解锁信道或关闭地区限制。</li>
+<li>没有匹配时先看完整 <code>iw list</code>。还要看网卡和驱动，Windows 截图中的 MediaTek 型号只属于电脑。</li>
+</ul>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">LC_ALL=C lspci -nnk | grep -iA3 'Network controller'
+readlink -f /sys/class/net/wlP1p1s0/device/driver
+</code></pre></div>
+<p>若提示找不到路径，以 <code>nmcli device status</code> 的 <code>wifi</code> 行为准。对使用外置天线的载板，关机断电后按厂商说明确认天线连接完好，避免金属结构遮挡。不要在通电时拆装天线。</p>
+<h3 id="section-2">手机热点对照</h3>
+<ol>
+<li>用手机新建一个与实验室不同名的热点，例如 <code>JetsonTest</code>，先选 2.4 GHz、WPA2 个人版。放在 Jetson 附近，重复 A1。</li>
+<li>若能看见，用 A3 的桌面方式连接该热点。能联网即可临时用于下载，注意手机流量。</li>
+<li>如果手机能切换到 5 GHz，再测试一次。手机可能选到其他信道，观察 Jetson 列表的 FREQ 列。5 GHz 热点可见只证明该频率可用。</li>
+<li>若 2.4 GHz 稳定、始终看不到 5 GHz，可请实验室管理员确认是否有可用的 2.4 GHz 网络或双频兼容模式。保留实验室原有网络配置，不自行调整公共路由器。</li>
+</ol>
+<p><strong>只在管理员确认隐藏 SSID 时</strong>，可以在 Ubuntu 的设置 → Wi-Fi → 菜单 → 连接到隐藏的网络，手动输入 <code>multiple_agents</code>，选择 WPA/WPA2 个人版。也可在 Jetson 本机运行以下命令。隐藏配置会主动探测该名称，普通广播网络用 A3 即可。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli --ask device wifi connect 'multiple_agents' hidden yes
+</code></pre></div>
+<h2 id="a3">A3 · 网络出现后再连接</h2>
+<p>桌面方式和终端方式二选一。桌面上打开右上角网络菜单，选 Wi-Fi → 选择网络 → <code>multiple_agents</code>，在本机输入实验室 WiFi 密码。如果出现证书或企业账号提示，先向管理员确认是否选对网络。</p>
+<p>终端方式会在需要时提示输入密码，命令本身不含密码。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli --ask device wifi connect 'multiple_agents'
+</code></pre></div>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>提示</th>
+<th>如何处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>successfully activated</code> 或显示已连接</td>
+<td>继续 A4。</td>
+</tr>
+<tr>
+<td><code>No network with SSID ... found</code></td>
+<td>回 A1、A2。当前还没进入密码验证阶段。</td>
+</tr>
+<tr>
+<td>反复要求密码、认证失败</td>
+<td>核对 WiFi 密码、键盘布局和网络名称。通过桌面查看该网络的安全类型。</td>
+</tr>
+<tr>
+<td>IP 配置超时</td>
+<td>检查 IPv4 是否为自动 DHCP，向管理员确认地址池及设备准入要求。不要抄用 Windows 的 IP。</td>
+</tr>
+</tbody>
+</table></div>
+<p>失败后可在本机查看原因。只需要保留最近的状态和失败原因，分享时遮住地址、其他网络名和身份信息。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli -f GENERAL.STATE,GENERAL.REASON device show wlP1p1s0
+sudo journalctl -b -u NetworkManager --since '5 minutes ago' --no-pager | grep -Ei 'wlP1p1s0|dhcp4|reason' | tail -n 18
+</code></pre></div>
+<h2 id="a4">A4 · 验证连接和自动重连</h2>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli -f DEVICE,TYPE,STATE,CONNECTION device status
+ip -4 -br addr show dev wlP1p1s0
+ip -4 route show default
+getent ahostsv4 packages.ros.org | head -n 1
+date -Is
+</code></pre></div>
+<ol>
+<li><strong>无线连接</strong>　<code>wifi</code> 行是 <code>connected</code>，连接名称对应实验室。记录无线网卡自己的 IPv4 地址，去掉末尾的 <code>/24</code> 等前缀长度。</li>
+<li><strong>本地网络</strong>　获得实验室分配的有效地址。若只有 <code>169.254.x.x</code> 或无 IPv4，先处理 DHCP。默认路由应通向预期网络。</li>
+<li><strong>软件下载</strong>　域名能解析后，用 Jetson 浏览器分别访问 <a href="https://packages.ros.org/ros2/ubuntu/">ROS 软件源</a> 和 <a href="https://github.com/PX4/px4_msgs">GitHub</a>。如果网络要求网页登录，先完成认证。若报证书日期错误，核对系统实际时间，使用设置里的自动日期与时间。照片中的日期可能是拍摄日期。</li>
+<li><strong>开机重连</strong>　在设置 → Wi-Fi → 实验室网络右侧齿轮中勾选自动连接。无屏使用前，在保留屏幕的情况下正常重启一次，确认不用手动选择网络。需要登录桌面后才连上的情况，再检查连接权限和密码保存方式。</li>
+</ol>
+<p>如果同时保存了手机热点，建议实验室网络优先、热点备用。下面的可选设置只调整自动连接优先级。要切换到 5 GHz，直接看 A6。仅在第一条命令显示原配置 <code>multiple_agents</code> 时再执行下一组。SSH 会话提示 <code>Insufficient privileges</code> 时，修改系统连接需要管理员权限，下面已加上 <code>sudo</code>。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli -g GENERAL.CONNECTION device show wlP1p1s0
+</code></pre></div>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">LAB_UUID=$(nmcli -g GENERAL.CON-UUID device show wlP1p1s0)
+[ -n &quot;$LAB_UUID&quot; ] &amp;&amp; sudo nmcli connection modify uuid &quot;$LAB_UUID&quot; connection.autoconnect yes connection.autoconnect-priority 50
+</code></pre></div>
+<p>优先级用于挑选可自动连接的网络。假设热点优先级为默认的 0，实验室的 50 会优先。已经连上的热点不会被强制断开。需要回到默认优先级时，将 50 改为 0，仅在实验室连接激活时执行。无需运行原仓库的 <code>setup.py network</code>，它会移动现有 Netplan 文件。</p>
+<h2 id="a5">A5 · 可选的 Windows 远程登录</h2>
+<p>先在 Jetson 查看 SSH 状态。只在实验室允许远程访问且已设置独立登录密码时启用。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">systemctl is-active ssh
+</code></pre></div>
+<p>若已显示 <code>active</code>，无需安装。若没有服务并且软件源可用，在 Jetson 上分行执行，核对安装计划。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">sudo apt update
+sudo apt install openssh-server
+sudo systemctl enable --now ssh
+</code></pre></div>
+<p><strong>Windows PowerShell</strong> 端用 Jetson 的无线 IPv4 地址。首次连接前，在 Jetson 本机用 <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> 核对对应的 ED25519 指纹。WindTerm 也可以用 SSH、端口 22 和用户名 <code>qfrobot</code>。</p>
+<div class="snippet"><div class="top">WINDOWS &nbsp; / &nbsp; PowerShell <button>复制命令</button></div><pre><code class="language-powershell">$JetsonIP = Read-Host '输入 Jetson 无线 IPv4 地址'
+Test-NetConnection -ComputerName $JetsonIP -Port 22
+ssh &quot;qfrobot@$JetsonIP&quot;
+</code></pre></div>
+<p>若两台设备都能上网、SSH 仍超时，先复核 IP 和 SSH 服务，再让管理员确认无线客户端隔离、网络分段或访问规则。使用获准的直连网络也可以完成开发。不要为此关闭整个防火墙。</p>
+<h2 id="a6">A6 · 用 SSH 切到 5 GHz</h2>
+<p><strong>本次实测</strong>　装好天线后，Jetson 起初连在 2462 MHz（2.4 GHz，信号 53），同时能收到 5180 MHz（5 GHz，信号 54）。试连后终端显示 <code>* multiple_agents 5180 MHz 52</code>，确认当时已切到 5 GHz。两个频段共用一个 WiFi 名，星号标出实际连接。已试连成功时直接看第 5、6 步，避免重新启动回退定时器。</p>
+<p><strong>先读完再切换。</strong> 以下命令都在 Jetson 的 SSH 终端运行。切换时 SSH 可能断开。先记下当前 IP，确保可以通过路由器查看新地址。原配置保留备用，在确认之前不删除连接、不执行 <code>con down</code>、不重启。请在可以短暂停网时操作。</p>
+<p><strong>1. 检查连接。</strong> 当前配置应为 <code>multiple_agents</code>，同名网络中应有 5 GHz 这一行。已在 5 GHz 时无需重复切网。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli -g GENERAL.CONNECTION dev show wlP1p1s0
+ip -4 -br addr show dev wlP1p1s0
+nmcli -c no -f IN-USE,SSID,FREQ,SIGNAL dev wifi list ifname wlP1p1s0 --rescan yes | grep -F 'multiple_agents'
+</code></pre></div>
+<p><strong>2. 准备副本。</strong> <code>multiple_agents-5G</code> 是本机的连接配置名，路由器继续使用 <code>multiple_agents</code>。如果之前已成功克隆，本段会复用同名副本，请先确认它属于本次实验。密码只在终端输入。若有报错，先停在这一步。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">sudo -v &amp;&amp;
+( sudo nmcli -g connection.uuid con show id 'multiple_agents-5G' &gt;/dev/null 2&gt;&amp;1 || sudo nmcli con clone 'multiple_agents' 'multiple_agents-5G' ) &amp;&amp;
+sudo nmcli con modify 'multiple_agents-5G' connection.autoconnect no wifi.channel '' wifi.bssid '' wifi.band a &amp;&amp;
+sudo nmcli -f connection.id,connection.autoconnect,802-11-wireless.band,802-11-wireless.channel con show 'multiple_agents-5G'
+</code></pre></div>
+<p>本机已验证的输出为 <code>autoconnect no</code>、<code>band a</code>、<code>channel 0</code>。写入时用两个英文单引号 <code>''</code> 清除信道限制，查询时显示的 <code>0</code> 表示自动选择信道。直接写入数字零会报 <code>'0' is not a valid channel</code>。此时副本已经建好，只需重试上面最后两行。配置完成后仍要执行下面的试连和验证。</p>
+<p><strong>3. 启动回退定时器并试连。</strong> 整块复制。第一条命令成功后，第二条才会启动。Jetson 会在 5 分钟后尝试重新激活原配置，即使 SSH 已断开也会执行。保持设备通电。定时器启动只说明任务已经安排，频段仍需核实。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">sudo systemd-run --unit=wifi-back --on-active=5min --timer-property=AccuracySec=1s /usr/bin/nmcli con up id multiple_agents ifname wlP1p1s0 &amp;&amp;
+sudo systemd-run --collect /usr/bin/nmcli -w 45 con up id multiple_agents-5G ifname wlP1p1s0
+</code></pre></div>
+<p><strong>4. 验证 SSH 和频段。</strong> 等约 15 秒，在 WindTerm 中新开一条 SSH 连接。可先试本次路由器截图的 <code>qfrobot@192.168.3.130</code>，若 DHCP 地址变化，查看路由器中 <code>qfrobot-desktop</code> 的地址。若仍连不上，等 5 分钟后再试原配置，必要时使用本机终端检查网络。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli -g GENERAL.CONNECTION dev show wlP1p1s0
+nmcli -c no -f IN-USE,SSID,FREQ,SIGNAL dev wifi list ifname wlP1p1s0 --rescan no | grep '^\*'
+</code></pre></div>
+<p><strong>5. 在 5 分钟内确认保留。</strong> 仅在新 SSH 会话可用、配置名为 <code>multiple_agents-5G</code>、带星号的行显示 <code>multiple_agents</code> 和 <code>5180 MHz</code> 或其他 5 GHz 频率时执行。此操作取消定时回退，设置 5 GHz 配置优先级为 100，原双频配置为 50。未确认时让定时器执行。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">sudo -v &amp;&amp;
+[ &quot;$(nmcli -g GENERAL.CONNECTION dev show wlP1p1s0)&quot; = multiple_agents-5G ] &amp;&amp;
+nmcli -c no -t -f IN-USE,SSID,FREQ dev wifi list ifname wlP1p1s0 --rescan no | grep -E '^\*:multiple_agents:5[0-9]{3}' &amp;&amp;
+sudo systemctl is-active --quiet wifi-back.timer &amp;&amp;
+sudo systemctl stop wifi-back.timer &amp;&amp;
+sudo nmcli con modify multiple_agents-5G connection.autoconnect yes connection.autoconnect-priority 100 &amp;&amp;
+sudo nmcli con modify multiple_agents connection.autoconnect yes connection.autoconnect-priority 50 &amp;&amp;
+echo 'OK: 5 GHz preferred'
+</code></pre></div>
+<p><strong>6. 核对保存结果。</strong> 下面的命令只读取状态。如果已执行第 5 步，直接检查即可。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">nmcli -g GENERAL.CONNECTION dev show wlP1p1s0
+nmcli -c no -f IN-USE,SSID,FREQ,SIGNAL dev wifi list ifname wlP1p1s0 --rescan no | grep '^\*'
+systemctl is-active wifi-back.timer
+nmcli -f NAME,AUTOCONNECT,AUTOCONNECT-PRIORITY con show | grep -F multiple_agents
+</code></pre></div>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>检查项</th>
+<th>预期结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>当前配置及频率</td>
+<td><code>multiple_agents-5G</code>，带星号的一行显示 <code>multiple_agents</code> 和 5 GHz 频率</td>
+</tr>
+<tr>
+<td>回退定时器</td>
+<td><code>inactive</code>。仅看定时器无法判断是否已回退，须同时核对当前配置和频率。</td>
+</tr>
+<tr>
+<td>5 GHz 专用配置</td>
+<td><code>multiple_agents-5G</code> 显示 <code>yes</code> 和 <code>100</code></td>
+</tr>
+<tr>
+<td>原双频配置</td>
+<td><code>multiple_agents</code> 显示 <code>yes</code> 和 <code>50</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>若没有成功提示，用 <code>systemctl status wifi-back.timer --no-pager</code> 检查定时器。定时器仍在等待时保持通电。如果已经取消定时器但优先级设置报错，请在确认新 SSH 会话和实际频段后，仅重试设置优先级的两条 <code>sudo nmcli con modify</code> 命令。必要时可在 Jetson 本机执行 <code>sudo nmcli con up id multiple_agents ifname wlP1p1s0</code> 恢复原配置。</p>
+<p>频段设置只作用于副本，不锁信道或接入点。下次自动连接时，若两个配置都可用，系统会优先选择 5 GHz。已连上备用网络后，系统不会仅因为优先级更高就主动换网。</p>
+<h2 id="b1">B1 · 网络稳定后再装 ROS 2 Humble</h2>
+<p><strong>本节以后都可留到下一次。</strong> 下面沿用原教程的 Humble 基础版。APT 安装需要互联网或已备齐的本地软件包。原仓库的 <code>prepare-ros-assets.ps1</code> 只缓存源配置和依赖索引，无法单独完成离线安装。</p>
+<p>在 Jetson 的 Bash 终端逐段执行，每段成功后再继续。先确认系统时间、UTF-8 环境和已有 ROS 软件源。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">timedatectl status
+locale charmap
+grep -Rhs 'packages.ros.org/ros2' /etc/apt/sources.list /etc/apt/sources.list.d/ 2&gt;/dev/null
+apt-cache policy ros-humble-ros-base
+</code></pre></div>
+<p>若字符集不是 UTF-8，可先在当前终端执行 <code>export LANG=C.UTF-8 LC_ALL=C.UTF-8</code>。若已有可用的 ROS 2 源，跳过下面的源配置包。若存在多个重复源或签名错误，先核对已配置的源。保留供应商和 NVIDIA 软件源。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">sudo apt update
+sudo apt install curl ca-certificates software-properties-common git build-essential cmake
+sudo add-apt-repository universe
+</code></pre></div>
+<p>仅在尚未配置 ROS 2 源时，取官方最新 Jammy 源配置包。下载失败时不要继续安装。命令中的 <code>&amp;&amp;</code> 用于前一步成功后再运行下一步。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">ROS_VER=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/ros-infrastructure/ros-apt-source/releases/latest | awk -F/ '{print $NF}')
+printf 'ROS apt source release = %s\n' &quot;$ROS_VER&quot;
+</code></pre></div>
+<p>确认输出是发布版本号。若为空、是 <code>latest</code> 或返回网络错误，先检查 GitHub 访问。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">DEB=$(mktemp --suffix=.deb) &amp;&amp;
+curl -fL &quot;https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_VER}/ros2-apt-source_${ROS_VER}.jammy_all.deb&quot; -o &quot;$DEB&quot; &amp;&amp;
+sudo dpkg -i &quot;$DEB&quot;
+</code></pre></div>
+<p>根据 ROS 官方对 Jammy 的提醒，先检查 systemd、udev 更新，再装 ROS。仔细核对每次 APT 计划。若计划删除核心组件、意外替换 Jetson 内核或升级整套板级软件，请停止并核对厂商说明。这里无需执行系统发行版升级。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">sudo apt update
+sudo apt-get --no-remove install --only-upgrade systemd udev libudev1 libsystemd0
+sudo apt-get --no-remove install ros-humble-ros-base python3-colcon-common-extensions python3-rosdep python3-vcstool
+</code></pre></div>
+<p>若安装正常，初始化依赖索引，并验证当前终端。已有 rosdep 默认源时跳过初始化。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">source /opt/ros/humble/setup.bash
+test -e /etc/ros/rosdep/sources.list.d/20-default.list || sudo rosdep init
+rosdep update --rosdistro humble
+echo &quot;$ROS_DISTRO&quot;
+ros2 pkg prefix rclcpp
+</code></pre></div>
+<p>预期分别看到 <code>humble</code> 和 ROS 安装路径。这里只使用系统 Python 和普通用户工作空间。若 rosdep 报 GitHub 下载错误，先确认能访问 <code>raw.githubusercontent.com</code>，不要反复重装系统。</p>
+<h2 id="b2">B2 · 编译消息包和通信代理</h2>
+<p>先用 QGroundControl 确认飞控固件。原教程用 Pixhawk 6C、PX4 1.17.0、<code>px4_msgs release/1.17</code> 和 Agent v2.4.2。<strong>你的照片未显示飞控版本。</strong> 标准发行固件优先选择对应的消息分支，例如 1.16.x 对应 <code>release/1.16</code>。自定义消息需与固件构建时的定义一致。PX4 1.13 及更早版本不适用本节的 uXRCE-DDS 流程。</p>
+<p>以下命令用于新工作空间。已有源码时先核对分支、标签和本地改动，跳过相应的克隆命令。不要复制其他板子编好的 build 或 install 目录。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">source /opt/ros/humble/setup.bash
+sudo apt-get --no-remove install ros-humble-fastrtps ros-humble-fastcdr libspdlog-dev libasio-dev libtinyxml2-dev libssl-dev
+mkdir -p ~/ros2_px4_ws/src
+cd ~/ros2_px4_ws/src
+read -r -p '输入已核实的 PX4 主次版本，例如 1.17 &gt; ' PX4_VER
+</code></pre></div>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">git clone --depth 1 --branch &quot;release/$PX4_VER&quot; https://github.com/PX4/px4_msgs.git
+git clone --depth 1 --branch v2.4.2 https://github.com/eProsima/Micro-XRCE-DDS-Agent.git
+</code></pre></div>
+<p>两个仓库均已就绪后，按原教程使用 Humble 的 Fast DDS / Fast CDR。先保守使用两个编译任务。若内存不足，改为 1。勿用 sudo 运行 colcon。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">cd ~/ros2_px4_ws
+source /opt/ros/humble/setup.bash
+rosdep install --from-paths src --ignore-src --rosdistro humble --skip-keys 'fastcdr fastrtps' -y
+</code></pre></div>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">CMAKE_BUILD_PARALLEL_LEVEL=2 MAKEFLAGS=-j2 colcon build --executor sequential --cmake-args \
+  -DCMAKE_BUILD_TYPE=Release -DUAGENT_SUPERBUILD=OFF \
+  -DUAGENT_USE_SYSTEM_FASTDDS=ON -DUAGENT_USE_SYSTEM_FASTCDR=ON \
+  -DUAGENT_USE_SYSTEM_LOGGER=ON -DUAGENT_P2P_PROFILE=OFF -DUAGENT_BUILD_TESTS=OFF
+</code></pre></div>
+<p>构建成功后在新终端中验证。两行 source 也适用于每次新开的 ROS 终端。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">source /opt/ros/humble/setup.bash
+source ~/ros2_px4_ws/install/setup.bash
+ros2 pkg prefix px4_msgs
+command -v MicroXRCEAgent
+</code></pre></div>
+<p>两项都应返回路径。这里构建的是 Jetson 端的软件，飞控固件不会被重刷。</p>
+<h2 id="b3">B3 · 核对载板，再做串口台架验证</h2>
+<p><strong>先拆桨、保持未解锁。改线前切断两端所有供电，包括 USB。</strong> 你的截图可见 <code>/dev/ttyTHS1</code> 至 <code>/dev/ttyTHS4</code>。设备节点存在只能说明系统列出了这些串口，具体物理针脚、电平、是否被控制台占用都需查载板资料。没有 <code>ttyUSB*</code> 或 <code>ttyACM*</code> 与 WiFi 无关。</p>
+<ol>
+<li>查载板准确型号、版本和厂家引脚图。确认串口对应的 Linux 设备、电平兼容、引脚复用以及 TX/RX/GND。两端分别按厂家要求供电，不把飞控 TELEM 的电源针接入 Jetson。未确认前停在这里。不要套用原教程的 16/18 号针、<code>/dev/ttyS4</code> 或 Rockchip overlay。</li>
+<li>备份当前飞控参数。确认固件有 <code>uxrce_dds_client</code>，选择空闲的串口。若确实沿用 TELEM2，检查 <code>UXRCE_DDS_CFG</code> 与 <code>SER_TEL2_BAUD</code>。同一端口不能同时交给 MAVLink、光流和 DDS。无需照搬原机的传感器迁移。</li>
+<li>在 Jetson 上检查 <code>id -nG</code> 和串口权限。仅当设备属于 dialout 且当前账号缺少该组时，使用 <code>sudo usermod -aG dialout &quot;$USER&quot;</code>，注销后重新登录。确认没有另一个 Agent 或登录控制台占用串口。</li>
+<li>两端串口波特率必须一致。原文的 115200 是台架示例，实际值以飞控设置为准。仅在完成核对后，于 Jetson 第一个终端前台运行 Agent。</li>
+</ol>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">source /opt/ros/humble/setup.bash
+source ~/ros2_px4_ws/install/setup.bash
+read -r -p '输入已核对的串口完整路径 &gt; ' PORT
+read -r -p '输入飞控端实际波特率 &gt; ' BAUD
+if [[ &quot;$PORT&quot; == /dev/tty* &amp;&amp; -c &quot;$PORT&quot; &amp;&amp; &quot;$BAUD&quot; =~ ^[1-9][0-9]*$ ]]; then
+  MicroXRCEAgent serial --dev &quot;$PORT&quot; -b &quot;$BAUD&quot; -v 4
+else
+  echo '请重新核对串口路径与波特率'
+fi
+</code></pre></div>
+<p>保持第一个终端运行。在 <strong>QGC 的 MAVLink 控制台</strong> 查看 <code>uxrce_dds_client status</code>，确认已连接及时间同步。在 <strong>Jetson 第二个终端</strong> 查看 ROS 2 话题。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">source /opt/ros/humble/setup.bash
+source ~/ros2_px4_ws/install/setup.bash
+ros2 topic list -t | grep 'vehicle_status'
+</code></pre></div>
+<p>找到实际的 VehicleStatus 话题后输入完整名称，订阅约 10 秒。超时命令到期后自动退出，重点看时间戳是否持续变化。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">read -r -p '输入刚才列出的 VehicleStatus 话题全名 &gt; ' TOPIC
+timeout 10s ros2 topic echo &quot;$TOPIC&quot; --qos-reliability best_effort --field timestamp
+</code></pre></div>
+<p><strong>验收边界</strong>　收到连续的新状态只验证了飞控到 Jetson 的方向。双向回执、同一次冷启动后的连通性和持续负载都需单独记录。原文 B5 的服务名和目标系统 ID 必须与实际飞控匹配。原文的预检请求被接受也不能证明预检通过。这里不执行解锁或飞行动作。</p>
+<h2 id="b4">B4 · 前台验收通过后再设置自启</h2>
+<p>参考<a href="https://github.com/2ZAAAAA/Radxa-ZERO-3W-PX4-Guide/blob/88ae7618251fbb66f4bc077a13e3e2c408e93365/ubuntu22-setup/radxa-px4-agent.service">原仓库的 systemd 服务模板</a>，另存为 <code>jetson-px4-agent.service</code>。先以 <code>echo &quot;$HOME&quot;</code> 核对用户主目录，再按表修改副本。没有实际串口映射前不要启用。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>改法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>User 与 WorkingDirectory</td>
+<td>改成 <code>qfrobot</code> 和该账号实际主目录</td>
+</tr>
+<tr>
+<td>ExecStartPre 与 ExecStart</td>
+<td>两处串口都改成手动验收通过的同一设备路径</td>
+</tr>
+<tr>
+<td>ExecStart 的环境和波特率</td>
+<td>保留 Humble，修改工作空间绝对路径及实际波特率</td>
+</tr>
+<tr>
+<td>SupplementaryGroups</td>
+<td>与串口实际权限组一致</td>
+</tr>
+</tbody>
+</table></div>
+<p>先用 Ctrl + C 停止手动 Agent。只在修改完成的服务文件所在目录执行，确认检查无误后再启用。</p>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">systemd-analyze verify ./jetson-px4-agent.service
+</code></pre></div>
+<div class="snippet"><div class="top">JETSON &nbsp; / &nbsp; Bash <button>复制命令</button></div><pre><code class="language-bash">sudo install -m 0644 ./jetson-px4-agent.service /etc/systemd/system/jetson-px4-agent.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now jetson-px4-agent.service
+journalctl -b -u jetson-px4-agent.service -n 25 --no-pager
+</code></pre></div>
+<p>若要回到手动测试，先执行 <code>sudo systemctl disable --now jetson-px4-agent.service</code>。冷启动时分别检查网络自动连接、服务、PX4 会话、新消息及双向验证。台架 UART 本身不依赖实验室 WiFi。</p>
+<h2 id="section-3">参考资料</h2>
+<ul>
+<li><a href="https://networkmanager.dev/docs/api/latest/settings-802-11-wireless.html">NetworkManager 频段和信道</a> · <a href="https://networkmanager.dev/docs/api/latest/settings-connection.html">连接选择和优先级</a> · <a href="https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html">systemd-run 定时任务</a></li>
+<li><a href="https://github.com/2ZAAAAA/Radxa-ZERO-3W-PX4-Guide/tree/88ae7618251fbb66f4bc077a13e3e2c408e93365">Radxa 原教程与附录，按本次读取的提交固定版本</a> · <a href="https://networkmanager.dev/docs/api/latest/nmcli.html">NetworkManager 命令</a> · <a href="https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html">自动连接优先级</a></li>
+<li><a href="https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html">Linux Wireless 的 iw 说明</a> · <a href="https://wireless.docs.kernel.org/en/latest/en/developers/regulatory/processing_rules.html">无线信道限制</a> · <a href="https://docs.nvidia.com/jetson/archives/r36.4.3/DeveloperGuide/HR/JetsonModuleAdaptationAndBringUp/JetsonOrinNxNanoSeries.html">NVIDIA 载板适配</a></li>
+<li><a href="https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html">ROS 2 Humble 官方安装说明</a> · <a href="https://docs.px4.io/v1.17/en/ros2/user_guide">PX4 的 ROS 2 指南</a> · <a href="https://docs.px4.io/v1.17/en/middleware/uxrce_dds">PX4 的 uXRCE-DDS 版本与配置</a></li>
+</ul>
+</main><script>
+document.querySelectorAll('.snippet button').forEach(b=>{
+ b.onclick=async()=>{
+ const el=b.closest('.snippet').querySelector('code'),src=el.textContent.trimEnd();
+ try{await navigator.clipboard.writeText(src);b.textContent='已复制'}
+ catch(e){const range=document.createRange();range.selectNodeContents(el);const s=window.getSelection();s.removeAllRanges();s.addRange(range);b.textContent='已选中，请按 Ctrl+C'}
+ setTimeout(()=>b.textContent='复制命令',3500)
+ }
+});
+</script></body></html>
